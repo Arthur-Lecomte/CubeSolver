@@ -48,7 +48,8 @@ function isRedundant(prevFace, face) {
 
 // Lance la recherche two-phase. `tables` = tables de mouvements + pruning,
 // `cubieStart` = état cubie à résoudre. Renvoie un tableau de jetons.
-export function search(tables, cubieStart, { timeoutMs = 1200, goal = 21 } = {}) {
+export function search(tables, cubieStart, { timeoutMs = 1200 } = {}) {
+  const goal = 21; // longueur de solution jugée suffisante pour s'arrêter
   const {
     twistMove,
     flipMove,

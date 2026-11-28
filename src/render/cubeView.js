@@ -3,8 +3,7 @@
 //
 // createCubeView(container, callbacks) -> view
 //   callbacks : { onUserMove, onMoveStart, onMoveCommitted, onQueueEmpty }
-//   view : enqueue, setPaused, stepOnce, clearQueue, setSpeed,
-//          setFacelets, setDragEnabled, isBusy, dispose
+//   view : enqueue, clearQueue, setSpeed, setFacelets, setDragEnabled, isBusy
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -175,10 +174,8 @@ export function createCubeView(container, callbacks = {}) {
   let needsRender = true;
 
   let speedMs = 220; // durée d'un quart de tour
-  let paused = false;
-  let stepRequested = false; // stepOnce : jouer exactement le prochain coup
-  const queue = []; // { move, meta, index }
-  let currentMove = null; // { move, meta, index, pivot, axis, targetAngle, … }
+  const queue = []; // { move, meta }
+  let currentMove = null; // { move, meta, pivot, axis, targetAngle, … }
 
   function easeInOutCubic(t) {
     return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
@@ -241,29 +238,28 @@ export function createCubeView(container, callbacks = {}) {
   }
 
   function startMove(now) {
-    const { move, meta, index } = queue.shift();
+    const { move, meta } = queue.shift();
     const { axis, layer, angle, halfTurn } = parseToken(move);
     const pivot = createPivot(layerCubies(axis, layer));
     currentMove = {
       move,
       meta,
-      index,
       pivot,
       axis: WORLD_AXES[axis],
       targetAngle: angle,
       start: now,
       duration: Math.max(1, speedMs * (halfTurn ? 1.6 : 1)),
     };
-    callbacks.onMoveStart?.(move, meta, index);
+    callbacks.onMoveStart?.(move, meta);
   }
 
   function finishMove() {
-    const { pivot, axis, targetAngle, move, meta, index } = currentMove;
+    const { pivot, axis, targetAngle, move, meta } = currentMove;
     pivot.quaternion.setFromAxisAngle(axis, targetAngle);
     snapPivot(pivot);
     currentMove = null;
     needsRender = true; // clearQueue peut figer hors de tickAnimation
-    callbacks.onMoveCommitted?.(move, meta, index);
+    callbacks.onMoveCommitted?.(move, meta);
     // onMoveCommitted a pu ré-alimenter la file : ne signale le vide
     // qu'une fois la file réellement épuisée.
     if (!currentMove && queue.length === 0) callbacks.onQueueEmpty?.();
@@ -292,39 +288,21 @@ export function createCubeView(container, callbacks = {}) {
       );
       if (t >= 1) finishMove();
     }
-    if (
-      !currentMove &&
-      !gesture &&
-      !snapAnim &&
-      queue.length > 0 &&
-      (!paused || stepRequested)
-    ) {
-      stepRequested = false;
+    if (!currentMove && !gesture && !snapAnim && queue.length > 0) {
       startMove(now);
     }
   }
 
-  // Ajoute un lot de coups ; `meta` et l'index du coup dans son lot sont
-  // rendus tels quels à onMoveStart / onMoveCommitted.
+  // Ajoute un lot de coups ; `meta` est rendu tel quel à onMoveStart /
+  // onMoveCommitted.
   function enqueue(moves, meta) {
-    moves.forEach((move, index) => queue.push({ move, meta, index }));
-  }
-
-  function setPaused(pause) {
-    paused = Boolean(pause);
-    if (!paused) stepRequested = false;
-  }
-
-  // Joue exactement un coup quand la file est en pause.
-  function stepOnce() {
-    if (paused && !currentMove && queue.length > 0) stepRequested = true;
+    for (const move of moves) queue.push({ move, meta });
   }
 
   // Vide la file en terminant proprement le coup en cours.
   function clearQueue() {
     const hadWork = Boolean(currentMove) || queue.length > 0;
     queue.length = 0;
-    stepRequested = false;
     if (currentMove) finishMove();
     else if (hadWork) callbacks.onQueueEmpty?.();
   }
@@ -625,9 +603,8 @@ export function createCubeView(container, callbacks = {}) {
 
   // --- Boucle de rendu -----------------------------------------------------
 
-  let rafId = 0;
   function loop(time) {
-    rafId = requestAnimationFrame(loop);
+    requestAnimationFrame(loop);
     tickAnimation(time ?? performance.now());
     // update() renvoie true tant que la caméra bouge (orbite, inertie,
     // zoom) : c'est lui qui couvre les mutations de caméra.
@@ -641,32 +618,13 @@ export function createCubeView(container, callbacks = {}) {
 
   // --- API publique --------------------------------------------------------
 
-  function dispose() {
-    cancelAnimationFrame(rafId);
-    resizeObserver.disconnect();
-    window.removeEventListener('resize', resize);
-    container.removeEventListener('pointerdown', onPointerDown, true);
-    renderer.domElement.removeEventListener('pointermove', onPointerMove);
-    renderer.domElement.removeEventListener('pointerup', onPointerUp);
-    renderer.domElement.removeEventListener('pointercancel', onPointerUp);
-    controls.dispose();
-    cubieGeometry.dispose();
-    plasticMaterial.dispose();
-    for (const material of stickerMaterials) material.dispose();
-    renderer.dispose();
-    renderer.domElement.remove();
-  }
-
   const view = {
     enqueue,
-    setPaused,
-    stepOnce,
     clearQueue,
     setSpeed,
     setFacelets,
     setDragEnabled,
     isBusy,
-    dispose,
   };
   return view;
 }

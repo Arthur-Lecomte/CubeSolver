@@ -118,10 +118,6 @@ export function invertMove(move) {
   return move + "'";
 }
 
-export function invertMoves(moves) {
-  return moves.slice().reverse().map(invertMove);
-}
-
 export function isSolved(state) {
   return state === SOLVED;
 }
